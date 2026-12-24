@@ -30,3 +30,11 @@
 *.exe
 *.out
 *.app
+
+.vs/
+obj/
+x64/
+*.user
+*.log
+record.txt
+log.txt

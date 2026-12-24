@@ -46,7 +46,7 @@ static FILE* Rec = nullptr;
 static unsigned RecLines = 0;
 static float RedAt = 5.0f;      // od ktorej sekundy na czerwono
 static float Scale = 1.8f, Alpha = 0.6f, PosX = 600.0f, PosY = 250.0f;
-static bool Sound = true, Locked = false, ApplyPos = true;
+static bool Locked = false, ApplyPos = true;
 
 // teksty do edycji w opcjach; {name} {time} {max} sa podmieniane
 static char TextLine[128] = "{name}  {time} / {max}";
@@ -93,7 +93,7 @@ static std::string SettingsPath() {
 }
 static void SaveSettings() {
     if (FILE* f = fopen(SettingsPath().c_str(), "w")) {
-        fprintf(f, "%f %f %f %f %f %d %d", RedAt, Scale, Alpha, PosX, PosY, Sound ? 1 : 0, Locked ? 1 : 0);
+        fprintf(f, "%f %f %f %f %f %d %d", RedAt, Scale, Alpha, PosX, PosY, 1, Locked ? 1 : 0);
         fclose(f);
     }
 }
@@ -101,7 +101,7 @@ static void LoadSettings() {
     if (FILE* f = fopen(SettingsPath().c_str(), "r")) {
         int snd = 1, lck = 0;
         if (fscanf(f, "%f %f %f %f %f %d %d", &RedAt, &Scale, &Alpha, &PosX, &PosY, &snd, &lck) == 7) {
-            Sound = snd != 0; Locked = lck != 0;
+            (void)snd; Locked = lck != 0;
         }
         fclose(f);
     }
@@ -187,7 +187,7 @@ static ArcExports* ArcInit() {
     g_Arc.Signature = 0x0D4B0B01;
     g_Arc.ImGuiVersion = 18000;
     g_Arc.Name = "DhuumBomb";
-    g_Arc.Build = "0.10";
+    g_Arc.Build = "0.11";
     g_Arc.CombatSquad = reinterpret_cast<void*>(ArcCombat);
     g_Arc.CombatLocal = reinterpret_cast<void*>(ArcCombat);
     return &g_Arc;
@@ -209,6 +209,7 @@ static void OnKey(const char*, bool isRelease) {
     Bombs[1] = { "MANUAL", GetTickCount64(), BOMB_MS, false };   // drugi nacisk zaczyna od nowa
 }
 
+#include "sound.h"
 #include "ocr.h"
 
 static void Render() {
@@ -234,7 +235,7 @@ static void Render() {
             Bomb& b = kv.second;
             float passed = (now - b.start) / 1000.0f;
             bool red = passed >= RedAt;
-            if (red && !b.beeped) { b.beeped = true; if (Sound) MessageBeep(MB_ICONEXCLAMATION); }
+            if (red && !b.beeped) { b.beeped = true; PlayAlert(); }
             ImVec4 color = red ? ImVec4(1, 0.2f, 0.2f, 1) : ImVec4(1, 1, 1, 1);
             std::string line = Format(red ? TextLate : TextLine, b.name,
                                       static_cast<int>(passed), b.duration / 1000);
@@ -256,7 +257,7 @@ static void Options() {
     ImGui::SliderFloat("Red from (s)", &RedAt, 1.0f, 13.0f, "%.0f");
     ImGui::SliderFloat("Text size", &Scale, 1.0f, 4.0f, "%.1f");
     ImGui::SliderFloat("Frame background", &Alpha, 0.0f, 1.0f, "%.2f");
-    ImGui::Checkbox("Sound", &Sound);
+    SoundOptions();
     ImGui::Checkbox("Record events (record.txt)", &Record);
     ImGui::Text("Recorded lines: %u", RecLines);
     if (!Record && Rec) { fclose(Rec); Rec = nullptr; RecLines = 0; }
@@ -267,7 +268,7 @@ static void Options() {
     OcrOptions();
     if (ImGui::Button("Test bomb"))
         Bombs[0] = { "TEST", GetTickCount64(), BOMB_MS, false };
-    if (ImGui::Button("Save settings")) { SaveSettings(); SaveTexts(); OcrSave(); }
+    if (ImGui::Button("Save settings")) { SaveSettings(); SaveTexts(); OcrSave(); SoundSave(); }
 }
 
 static void Load(AddonAPI_t* api) {
@@ -279,6 +280,7 @@ static void Load(AddonAPI_t* api) {
     LoadSettings();
     LoadTexts();
     OcrStart();
+    SoundLoad();
     ApplyPos = true;
     API->InputBinds_RegisterWithString(BIND, OnKey, "ALT+B");
     API->GUI_Register(RT_Render, Render);
@@ -288,6 +290,7 @@ static void Load(AddonAPI_t* api) {
 static void Unload() {
     OcrStop();
     OcrSave();
+    SoundSave();
     SaveSettings();
     SaveTexts();
     API->InputBinds_Deregister(BIND);
@@ -302,7 +305,7 @@ extern "C" __declspec(dllexport) AddonDefinition_t* GetAddonDef() {
     Def.Signature   = static_cast<uint32_t>(-731905);   // ujemne = addon spoza Raidcore
     Def.APIVersion  = NEXUS_API_VERSION;
     Def.Name        = "DhuumBomb";
-    Def.Version     = { 0, 10, 0, 0 };
+    Def.Version     = { 0, 11, 0, 0 };
     Def.Author      = "Guild";
     Def.Description = "Dhuum bomb timer and portal cue.";
     Def.Load        = Load;
